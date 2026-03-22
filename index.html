@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>待办事项管理</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="email"], input[type="password"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        .btn-danger {
+            background-color: #dc3545;
+        }
+        .btn-danger:hover {
+            background-color: #c82333;
+        }
+        .hidden {
+            display: none;
+        }
+        .task-list {
+            list-style-type: none;
+            padding: 0;
+        }
+        .task-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .task-text {
+            flex-grow: 1;
+            margin-left: 10px;
+        }
+        .completed {
+            text-decoration: line-through;
+            color: gray;
+        }
+        .auth-section {
+            text-align: center;
+            margin-top: 20px;
+        }
+        .error-message {
+            color: red;
+            margin-top: 10px;
+        }
+        .success-message {
+            color: green;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>待办事项管理</h1>
+        
+        <!-- 登录/注册表单 -->
+        <div id="authSection">
+            <div class="form-group">
+                <label for="email">邮箱:</label>
+                <input type="email" id="email" required>
+            </div>
+            <div class="form-group">
+                <label for="password">密码:</label>
+                <input type="password" id="password" required>
+            </div>
+            <button onclick="login()">登录</button>
+            <button onclick="signup()" style="margin-left: 10px;">注册</button>
+            <div id="authMessage"></div>
+        </div>
+        
+        <!-- 待办事项区域 -->
+        <div id="todoSection" class="hidden">
+            <h2>我的待办事项</h2>
+            <div class="form-group">
+                <input type="text" id="newTask" placeholder="输入新的待办事项..." onkeypress="handleKeyPress(event)">
+                <button onclick="addTask()" style="margin-top: 10px;">添加</button>
+            </div>
+            
+            <ul id="taskList" class="task-list"></ul>
+            
+            <div class="auth-section">
+                <button onclick="logout()" class="btn-danger">退出登录</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 引入 Supabase JS 客户端库 -->
+    <script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script>
+        // 【重要】请替换为你的 Supabase 配置信息
+        const SUPABASE_URL = 'https://exkapdosmkhlrxhqdjgo.supabase.co'; // 替换为你的 Supabase URL
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV4a2FwZG9zbWtobHJ4aHFkamdvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQxNzQxMDYsImV4cCI6MjA4OTc1MDEwNn0.4HoUu9Se_nUtx9qKXnFNAUJDCSdqR4-y7W4gMmgE7GY'; // 替换为你的 Supabase Anon Key
+        
+        // 初始化 Supabase 客户端
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        // 页面加载时检查是否有已登录用户
+        window.addEventListener('load', async () => {
+            try {
+                const { data: { session } } = await supabaseClient.auth.getSession();
+                if (session) {
+                    showTodoSection();
+                    loadTasks();
+                }
+            } catch (error) {
+                console.error('初始化错误:', error);
+            }
+        });
+
+        // 监听认证状态变化
+        supabaseClient.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_IN') {
+                showTodoSection();
+                loadTasks();
+            } else if (event === 'SIGNED_OUT') {
+                showAuthSection();
+            }
+        });
+
+        // 显示待办事项区域
+        function showTodoSection() {
+            document.getElementById('authSection').classList.add('hidden');
+            document.getElementById('todoSection').classList.remove('hidden');
+        }
+
+        // 显示登录/注册区域
+        function showAuthSection() {
+            document.getElementById('authSection').classList.remove('hidden');
+            document.getElementById('todoSection').classList.add('hidden');
+        }
+
+        // 注册新用户
+        async function signup() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const messageDiv = document.getElementById('authMessage');
+
+            if (!email || !password) {
+                showMessage(messageDiv, '请输入邮箱和密码', 'error');
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient.auth.signUp({
+                    email,
+                    password,
+                });
+
+                if (error) {
+                    showMessage(messageDiv, error.message, 'error');
+                } else {
+                    if (data.user) {
+                        showMessage(messageDiv, '注册成功！请检查邮件确认账户。', 'success');
+                    } else {
+                        showMessage(messageDiv, '注册成功！正在跳转...', 'success');
+                        setTimeout(() => {
+                            loadTasks(); // 尝试加载任务
+                        }, 1500);
+                    }
+                }
+            } catch (error) {
+                console.error('注册错误:', error);
+                showMessage(messageDiv, '操作失败，请稍后再试', 'error');
+            }
+        }
+
+        // 用户登录
+        async function login() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const messageDiv = document.getElementById('authMessage');
+
+            if (!email || !password) {
+                showMessage(messageDiv, '请输入邮箱和密码', 'error');
+                return;
+            }
+
+            try {
+                const { error } = await supabaseClient.auth.signInWithPassword({
+                    email,
+                    password,
+                });
+
+                if (error) {
+                    showMessage(messageDiv, error.message, 'error');
+                } else {
+                    showMessage(messageDiv, '登录成功！正在跳转...', 'success');
+                }
+            } catch (error) {
+                console.error('登录错误:', error);
+                showMessage(messageDiv, '登录失败，请稍后再试', 'error');
+            }
+        }
+
+        // 用户登出
+        async function logout() {
+            try {
+                const { error } = await supabaseClient.auth.signOut();
+                if (error) {
+                    console.error('登出失败:', error);
+                } else {
+                    showAuthSection();
+                }
+            } catch (error) {
+                console.error('登出错误:', error);
+            }
+        }
+
+        // 添加新任务
+        async function addTask() {
+            const taskInput = document.getElementById('newTask');
+            const taskText = taskInput.value.trim();
+            
+            if (!taskText) {
+                alert('请输入待办事项内容');
+                return;
+            }
+
+            try {
+                // 获取当前用户ID
+                const { data: { session } } = await supabaseClient.auth.getSession();
+                if (!session) {
+                    alert('请先登录');
+                    return;
+                }
+
+                const { data, error } = await supabaseClient
+                    .from('tasks')
+                    .insert([
+                        { user_id: session.user.id, content: taskText, completed: false }
+                    ]);
+
+                if (error) {
+                    console.error('添加任务失败:', error);
+                    alert('添加任务失败: ' + error.message);
+                } else {
+                    taskInput.value = '';
+                    loadTasks(); // 刷新任务列表
+                }
+            } catch (error) {
+                console.error('添加任务错误:', error);
+                alert('添加任务失败，请稍后再试');
+            }
+        }
+
+        // 加载任务列表
+        async function loadTasks() {
+            try {
+                const { data: { session } } = await supabaseClient.auth.getSession();
+                if (!session) {
+                    showAuthSection();
+                    return;
+                }
+
+                const { data, error } = await supabaseClient
+                    .from('tasks')
+                    .select('*')
+                    .eq('user_id', session.user.id)
+                    .order('created_at', { ascending: false });
+
+                if (error) {
+                    console.error('加载任务失败:', error);
+                    return;
+                }
+
+                const taskList = document.getElementById('taskList');
+                taskList.innerHTML = '';
+
+                data.forEach(task => {
+                    const li = document.createElement('li');
+                    li.className = 'task-item';
+                    li.dataset.id = task.id;
+
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.checked = task.completed;
+                    checkbox.onchange = () => toggleTaskCompletion(task.id, checkbox.checked);
+
+                    const span = document.createElement('span');
+                    span.className = `task-text ${task.completed ? 'completed' : ''}`;
+                    span.textContent = task.content;
+
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.textContent = '删除';
+                    deleteBtn.className = 'btn-danger';
+                    deleteBtn.onclick = () => deleteTask(task.id);
+
+                    li.appendChild(checkbox);
+                    li.appendChild(span);
+                    li.appendChild(deleteBtn);
+                    taskList.appendChild(li);
+                });
+            } catch (error) {
+                console.error('加载任务错误:', error);
+            }
+        }
+
+        // 切换任务完成状态
+        async function toggleTaskCompletion(taskId, completed) {
+            try {
+                const { error } = await supabaseClient
+                    .from('tasks')
+                    .update({ completed: completed })
+                    .eq('id', taskId);
+
+                if (error) {
+                    console.error('更新任务状态失败:', error);
+                    alert('更新任务状态失败');
+                } else {
+                    loadTasks(); // 刷新任务列表
+                }
+            } catch (error) {
+                console.error('更新任务错误:', error);
+                alert('更新任务状态失败，请稍后再试');
+            }
+        }
+
+        // 删除任务
+        async function deleteTask(taskId) {
+            if (!confirm('确定要删除这个任务吗？')) {
+                return;
+            }
+
+            try {
+                const { error } = await supabaseClient
+                    .from('tasks')
+                    .delete()
+                    .eq('id', taskId);
+
+                if (error) {
+                    console.error('删除任务失败:', error);
+                    alert('删除任务失败');
+                } else {
+                    loadTasks(); // 刷新任务列表
+                }
+            } catch (error) {
+                console.error('删除任务错误:', error);
+                alert('删除任务失败，请稍后再试');
+            }
+        }
+
+        // 处理回车键添加任务
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                addTask();
+            }
+        }
+
+        // 显示消息
+        function showMessage(element, message, type) {
+            element.textContent = message;
+            element.style.color = type === 'error' ? 'red' : 'green';
+            setTimeout(() => {
+                element.textContent = '';
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
+
+
+
